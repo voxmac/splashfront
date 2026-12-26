@@ -16010,8 +16010,12 @@ local function special()
 end
 
 local applyViewRef = nil
+local onAimChanged = nil -- 휴대폰 [조준 해제] 버튼 표시용
 local function setAim(on)
 	aiming = on
+	if onAimChanged then
+		onAimChanged(on)
+	end
 	local w = weapon()
 	local fov = 70
 	if on then
@@ -16412,6 +16416,35 @@ local function buildTouchFire()
 	end
 	-- 오른쪽 엄지 자리(점프 버튼 왼쪽 위)에 큰 버튼
 	fireButton(UDim2.new(1, -140, 1, -128), 84)
+	-- 조준(스코프) 중에는 조준 버튼 자리 위에 눈에 띄는 [조준 해제] 버튼 (스코프 화면에 가려지지 않게 맨 위에)
+	local un = Instance.new("TextButton")
+	un.Name = "Unscope"
+	un.Size = UDim2.fromOffset(92, 64)
+	un.AnchorPoint = Vector2.new(0.5, 0.5)
+	un.Position = UDim2.new(1, -228, 1, -72)
+	un.BackgroundColor3 = Color3.fromRGB(40, 200, 255)
+	un.BackgroundTransparency = 0.1
+	un.Text = "조준 해제"
+	un.TextColor3 = Color3.new(1, 1, 1)
+	un.Font = Enum.Font.GothamBlack
+	un.TextSize = 18
+	un.Visible = false
+	un.ZIndex = 10
+	un.Parent = touchGui
+	local uc = Instance.new("UICorner")
+	uc.CornerRadius = UDim.new(0, 16)
+	uc.Parent = un
+	local us = Instance.new("UIStroke")
+	us.Color = Color3.new(1, 1, 1)
+	us.Thickness = 3
+	us.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	us.Parent = un
+	un.Activated:Connect(function()
+		setAim(false)
+	end)
+	onAimChanged = function(on)
+		un.Visible = on
+	end
 	-- 끌어서 돌린 만큼 카메라 방향에 더함 (기본 카메라는 다음 프레임에 이 방향에서 이어감)
 	RunService:BindToRenderStep("SF_TouchLook", Enum.RenderPriority.Camera.Value + 3, function()
 		if lookDX == 0 and lookDY == 0 then
