@@ -355,6 +355,87 @@ function HUD.Build()
 		BackgroundColor3 = Color3.fromRGB(18, 18, 26), BackgroundTransparency = 0.05, Visible = false, ZIndex = 10 }, gui)
 	corner(results, 16)
 	make("UIStroke", { Thickness = 2, Color = Color3.fromRGB(255, 255, 255), Transparency = 0.7 }, results)
+	UI.FitToScreen(results, 1000, 580, 10)
+	UI.FitToScreen(leaveConfirm, 420, 170, 10)
+
+	-- 휴대폰·작은 화면: 오른쪽은 터치 버튼 자리로 비우고, 나머지는 줄여서 겹치지 않게 배치
+	local function scaleOf(o)
+		return o:FindFirstChild("SF_Compact") or make("UIScale", { Name = "SF_Compact", Scale = 1 }, o)
+	end
+	local orig = {}
+	local function keep(o)
+		if not orig[o] then
+			orig[o] = { Position = o.Position, AnchorPoint = o.AnchorPoint }
+		end
+	end
+	local function place(o, s, anchor, pos)
+		keep(o)
+		scaleOf(o).Scale = s
+		o.AnchorPoint = anchor
+		o.Position = pos
+	end
+	local function restore(o)
+		if orig[o] then
+			o.Position = orig[o].Position
+			o.AnchorPoint = orig[o].AnchorPoint
+		end
+		scaleOf(o).Scale = 1
+	end
+	local movable = { top, flagLbl, missionFrame, leaveBtn, feed, hb, healthLbl, xb, ammo, slots, switchBar, buffLbl, streakFrame }
+	local function layout()
+		local cam = workspace.CurrentCamera
+		local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+		local compact = UI.IsCompact()
+		local touch = game:GetService("UserInputService").TouchEnabled
+		keys.Visible = not touch and not compact -- 키보드 안내는 PC에서만
+		questBox.Visible = not compact -- 휴대폰: 경기 중 퀘스트 카드 숨김 (로비 미션 창에서 확인)
+		if not compact then
+			for _, o in ipairs(movable) do
+				restore(o)
+			end
+			return
+		end
+		local k = math.clamp(v.Y / 720, 0.45, 0.75) -- 기본 배율
+		-- 위 가운데: 타이머·점수·초상화 → 작게
+		place(top, k, Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 4))
+		local topH = 196 * k
+		place(flagLbl, k, Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 4 + topH))
+		place(missionFrame, k, Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8 + topH + 22 * k))
+		-- 오른쪽 위: 로비 버튼만 작게
+		place(leaveBtn, math.max(0.7, k), Vector2.new(1, 0), UDim2.new(1, -8, 0, 6))
+		-- 킬피드: 퀘스트 자리(왼쪽 위)로 옮겨 터치 버튼과 안 겹치게
+		place(feed, k, Vector2.new(0, 0), UDim2.new(0, 8, 0, 60))
+		-- 아래 가운데에 세로로 쌓기: 슬롯 카드 → 체력 → 경험치 (오른쪽 아래 터치 버튼 자리 비움)
+		place(xb, k, Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -4))
+		place(hb, k, Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -4 - 34 * k))
+		place(healthLbl, k, Vector2.new(1, 1), UDim2.new(0.5, -158 * k, 1, -2 - 34 * k))
+		place(slots, k, Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -10 - 50 * k))
+		place(ammo, k, Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12 - 128 * k))
+		place(buffLbl, k, Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -14 - 166 * k))
+		place(streakFrame, k, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+		-- 무기 교체 바: 화면 너비에 들어가게
+		keep(switchBar)
+		switchBar.AnchorPoint = Vector2.new(0.5, 0.5)
+		switchBar.Position = UDim2.fromScale(0.5, 0.56)
+		local w = switchBar.AbsoluteSize.X / math.max(0.01, scaleOf(switchBar).Scale)
+		scaleOf(switchBar).Scale = math.min(k + 0.1, (v.X - 24) / math.max(1, w))
+	end
+	layout()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+	end
+	switchBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if UI.IsCompact() then
+			local cam = workspace.CurrentCamera
+			local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+			local k = math.clamp(v.Y / 720, 0.45, 0.75)
+			local w = switchBar.AbsoluteSize.X / math.max(0.01, scaleOf(switchBar).Scale)
+			local want = math.min(k + 0.1, (v.X - 24) / math.max(1, w))
+			if math.abs(want - scaleOf(switchBar).Scale) > 0.02 then
+				scaleOf(switchBar).Scale = want
+			end
+		end
+	end)
 end
 
 local function fmtTime(sec)

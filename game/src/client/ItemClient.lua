@@ -64,7 +64,7 @@ function ItemClient.Init(remoteFolder, hud)
 			ContextActionService:BindAction("SF_UseItem", onAction, true, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
 			ContextActionService:BindAction("SF_CycleItem", onAction, false, Enum.KeyCode.G, Enum.KeyCode.DPadRight)
 			ContextActionService:SetTitle("SF_UseItem", "아이템")
-			ContextActionService:SetPosition("SF_UseItem", UDim2.new(1, -170, 1, -300))
+			ContextActionService:SetPosition("SF_UseItem", UDim2.new(1, -235, 1, -235)) -- 칼 버튼과 겹치지 않게
 		else
 			ContextActionService:UnbindAction("SF_UseItem")
 			ContextActionService:UnbindAction("SF_CycleItem")
