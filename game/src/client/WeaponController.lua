@@ -1060,7 +1060,7 @@ local function buildTouchFire()
 		return b
 	end
 	-- 오른쪽 엄지 자리(점프 버튼 왼쪽 위)에 큰 버튼
-	fireButton(UDim2.new(1, -186, 1, -113), 90)
+	fireButton(UDim2.new(1, -140, 1, -128), 84)
 	-- 끌어서 돌린 만큼 카메라 방향에 더함 (기본 카메라는 다음 프레임에 이 방향에서 이어감)
 	RunService:BindToRenderStep("SF_TouchLook", Enum.RenderPriority.Camera.Value + 3, function()
 		if lookDX == 0 and lookDY == 0 then
