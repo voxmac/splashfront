@@ -3888,9 +3888,9 @@ function DataService.Load(player)
 		for attempt = 1, 4 do
 			local ok, result = fetch()
 			local waited = 0
-			while ok and minSaved and waited < 6 and type(result) == "table" and (result.SavedAt or 0) < minSaved do
+			while ok and minSaved and waited < 12 and type(result) == "table" and (result.SavedAt or 0) < minSaved do
 				waited = waited + 1
-				task.wait(1.5)
+				task.wait(0.5)
 				ok, result = fetch()
 			end
 			if ok then
@@ -4588,12 +4588,28 @@ ModelService.Load()
 require(script.Parent.SettingsService).Init()
 
 -- 맵
+-- 빠른 입장: 경기 서버는 그 판에 쓸 맵 하나만 만들고, 로비 서버는 맵을 ServerStorage에 넣어 두어
+-- 접속하는 사람에게 보낼 부품 수를 크게 줄임 (Studio는 지금처럼 전부 workspace)
+local Router = require(Services.MatchRouter)
+local ServerStorage = game:GetService("ServerStorage")
+local wantMap = nil
+if Router.IsMatchServer then
+	local first = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+	local sf = Router.JoinData(first)
+	wantMap = sf and sf.Map
+end
+local parkMaps = Router.Enabled and not Router.IsMatchServer
 MapBuilder.SetupLighting()
 local lobby = MapBuilder.BuildLobby()
-local maps = {
-	MapBuilder.BuildArena(),      -- 크로마 스퀘어
-	MapBuilder.BuildSkyRooftop(), -- 스카이 루프탑
-}
+local maps = {}
+if wantMap == "SkyRooftop" then
+	table.insert(maps, MapBuilder.BuildSkyRooftop())
+elseif wantMap == "ChromaSquare" or (wantMap ~= nil and wantMap ~= "BigCity") then
+	table.insert(maps, MapBuilder.BuildArena())
+elseif wantMap == nil then
+	table.insert(maps, MapBuilder.BuildArena()) -- 크로마 스퀘어
+	table.insert(maps, MapBuilder.BuildSkyRooftop()) -- 스카이 루프탑
+end
 -- 시가전: ServerStorage에 BigCity 모델이 있으면 추가. 공동 작업 테스트에서는 모델이 늦게 들어오므로 들어오는 즉시 추가
 do
 	local CityMap = require(script.Parent.CityMap)
@@ -4605,6 +4621,9 @@ do
 		end
 		local ok, city = pcall(CityMap.Build)
 		if ok and city then
+			if parkMaps and city.Folder then
+				city.Folder.Parent = ServerStorage -- 로비 서버: 경기 시작 전까지 보관
+			end
 			table.insert(maps, city) -- MatchService가 같은 표를 쓰므로 바로 맵 목록에 나타남
 			return true
 		elseif not ok then
@@ -4612,7 +4631,12 @@ do
 		end
 		return false
 	end
-	if not tryCity() then
+	if wantMap ~= nil and wantMap ~= "BigCity" then
+		-- 경기 서버: 다른 맵은 만들지 않음
+	elseif not tryCity() then
+		if wantMap == "BigCity" and #maps == 0 then
+			table.insert(maps, MapBuilder.BuildArena()) -- 시티를 못 만들면 대체 맵
+		end
 		task.spawn(function()
 			local src = game:GetService("ServerStorage"):WaitForChild("BigCity", 300)
 			if src then
@@ -4654,6 +4678,14 @@ end
 for _, m in ipairs(maps) do
 	if not m.NoTextures then
 		ImageService.ApplyTextures(m.Folder)
+	end
+end
+if #maps == 0 then
+	table.insert(maps, MapBuilder.BuildArena())
+end
+if parkMaps then
+	for _, m in ipairs(maps) do
+		m.Folder.Parent = ServerStorage
 	end
 end
 local activeCells = Instance.new("ObjectValue")
@@ -8479,12 +8511,21 @@ end
 -- 이번 경기에 쓸 맵으로 모든 서비스를 전환
 function MatchService.ApplyMap(info)
 	arena = info
+	-- 보관해 둔 맵이면 꺼내고, 다른 맵은 다시 보관 (로비 서버에서 경기를 직접 열 때)
+	if Router.Enabled and not Router.IsMatchServer then
+		for _, m in ipairs(maps) do
+			if m.Folder then
+				m.Folder.Parent = (m == info) and workspace or game:GetService("ServerStorage")
+			end
+		end
+	end
 	MapBuilder.ApplyLighting(info.Lighting or "Day")
 	PaintService.Init(info.Cells)
 	BotService.SetCells(info.Cells)
 	MissionService.SetMap(info)
 	local v = ReplicatedStorage:FindFirstChild("ActiveCells")
 	if v then
+		v.Value = nil -- 같은 맵이어도 클라이언트가 다시 연결하도록
 		v.Value = info.Cells
 	end
 end
@@ -8781,13 +8822,13 @@ function MatchService.Run()
 			end
 			if qid then
 				S.QueueId = qid
-				S.EndsAt = now() + math.max(1, 20 - (os.clock() - (firstT or os.clock())))
-				if (queueCounts()[qid] or 0) >= expected or os.clock() - (firstT or os.clock()) > 20 then
+				S.EndsAt = now() + math.max(1, 12 - (os.clock() - (firstT or os.clock())))
+				if (queueCounts()[qid] or 0) >= expected or os.clock() - (firstT or os.clock()) > 12 then
 					break
 				end
 			end
 		end
-		for sec = 3, 1, -1 do
+		for sec = 2, 1, -1 do
 			S.EndsAt = now() + sec
 			for _, pl in ipairs(Players:GetPlayers()) do
 				remotes.FX:FireClient(pl, "Cue", { Name = "countdown_tick" })
@@ -13304,6 +13345,7 @@ local TweenService = game:GetService("TweenService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local ModelKit = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("ModelKit"))
 local PolicyService = game:GetService("PolicyService")
+local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13361,8 +13403,13 @@ local function clear(page)
 	end
 end
 
+local backBtn = nil
 local function updateModal()
-	modalHandler((shop and shop.Visible) or (board and board.Visible) or (reveal and reveal.Visible) or (questPanel and questPanel.Visible) or false)
+	local panelOpen = (shop and shop.Visible) or (board and board.Visible) or (questPanel and questPanel.Visible) or false
+	if backBtn then
+		backBtn.Visible = panelOpen or (UI.IsCompact() and matchFrame ~= nil and matchFrame.Visible) or false
+	end
+	modalHandler(panelOpen or (reveal and reveal.Visible) or false)
 end
 
 ------------------------------------------------------------------------
@@ -14478,6 +14525,9 @@ function Lobby.Init(remoteFolder, hud)
 	-- 좁은 화면: 독을 매치 패널 왼쪽 남은 공간의 가운데로, 그래도 좁으면 작게
 	local dockScale = make("UIScale", { Scale = 1 }, dock)
 	local function placeDock()
+		if UI.IsCompact() then
+			return -- 휴대폰 배치는 아래 layout()이 맡음
+		end
 		local cam = workspace.CurrentCamera
 		local w = cam and cam.ViewportSize.X or 1920
 		local free = w - 420 - 48 -- 매치 패널 폭 + 여백
@@ -14518,6 +14568,7 @@ function Lobby.Init(remoteFolder, hud)
 	playBtn.MouseButton1Click:Connect(function()
 		if matchFrame then
 			matchFrame.Visible = not matchFrame.Visible
+			updateModal()
 		end
 	end)
 	local tiles = {
@@ -14633,6 +14684,90 @@ function Lobby.Init(remoteFolder, hud)
 	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, questList)
 
 	reveal = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(6, 4, 14), BackgroundTransparency = 0.25, Visible = false, ZIndex = 20 }, gui)
+
+	-- [뒤로] 버튼: 상점·랭킹·미션 창이 열려 있으면 왼쪽 위에 항상 보임 (휴대폰에서 창이 작아져도 누르기 쉽게)
+	backBtn = button(gui, "◀ 뒤로", Color3.fromRGB(255, 70, 130), { Size = UDim2.fromOffset(120, 46), Position = UDim2.fromOffset(12, 12), TextSize = 22,
+		Visible = false, ZIndex = 60 })
+	UI.stroke(backBtn, Color3.new(1, 1, 1), 2, 0.2)
+	backBtn.MouseButton1Click:Connect(function()
+		SoundBank.Play("ui_click", nil, 0.4)
+		shop.Visible = false
+		board.Visible = false
+		questPanel.Visible = false
+		if UI.IsCompact() and matchFrame then
+			matchFrame.Visible = false
+		end
+		updateModal()
+	end)
+
+	-- 휴대폰·작은 화면 배치: 프로필 작게, 접속자 목록 숨김, 매치 패널은 [매치 선택]으로 여는 가운데 창
+	local cardScale = make("UIScale", { Scale = 1 }, card)
+	local matchFit = make("UIScale", { Scale = 1 }, matchFrame)
+	local matchClose = UI.CloseButton(matchFrame, function()
+		matchFrame.Visible = false
+		updateModal()
+	end, 40)
+	matchClose.Visible = false
+	local wasCompact = nil
+	local function layout()
+		local compact = UI.IsCompact()
+		local cam = workspace.CurrentCamera
+		local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+		local inset = GuiService:GetGuiInset().Y
+		if compact then
+			cardScale.Scale = math.clamp(v.Y / 560, 0.6, 0.8)
+			people.Visible = false
+			dock.AnchorPoint = Vector2.new(0.5, 1)
+			dock.Position = UDim2.new(0.5, 0, 1, -6)
+			dockScale.Scale = math.clamp(math.min(v.X / 1150, (v.Y - inset) / 520), 0.5, 0.85)
+			matchFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+			matchFrame.Position = UDim2.fromScale(0.5, 0.5)
+			matchFrame.ZIndex = 40
+			matchClose.Visible = true
+			local h = matchFrame.AbsoluteSize.Y / math.max(0.01, matchFit.Scale)
+			matchFit.Scale = math.min(1, (v.Y - inset - 16) / math.max(1, h), (v.X - 24) / 420)
+			if wasCompact ~= true then
+				matchFrame.Visible = false -- 휴대폰에서는 처음엔 닫아 둠
+			end
+		else
+			cardScale.Scale = 1
+			people.Visible = true
+			dock.AnchorPoint = Vector2.new(0.5, 1)
+			placeDock()
+			matchFrame.AnchorPoint = Vector2.new(1, 0.5)
+			matchFrame.Position = UDim2.new(1, -16, 0.5, 20)
+			matchFrame.ZIndex = 1
+			matchClose.Visible = false
+			matchFit.Scale = 1
+			if wasCompact == true then
+				matchFrame.Visible = true
+			end
+		end
+		wasCompact = compact
+		updateModal()
+	end
+	layout()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+	end
+	matchFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if UI.IsCompact() then
+			local cam = workspace.CurrentCamera
+			local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+			local h = matchFrame.AbsoluteSize.Y / math.max(0.01, matchFit.Scale)
+			local want = math.min(1, (v.Y - GuiService:GetGuiInset().Y - 16) / math.max(1, h), (v.X - 24) / 420)
+			if math.abs(want - matchFit.Scale) > 0.02 then
+				matchFit.Scale = want
+			end
+		end
+	end)
+	-- 휴대폰: 배틀을 고르면 매치 창을 닫아 화면을 비움
+	player:GetAttributeChangedSignal("Queue"):Connect(function()
+		if UI.IsCompact() and player:GetAttribute("Queue") then
+			matchFrame.Visible = false
+			updateModal()
+		end
+	end)
 
 	-- 로비 상점 부스(E) · 랭킹 보드 클릭
 	ProximityPromptService.PromptTriggered:Connect(function(prompt)
@@ -15415,6 +15550,33 @@ function UI.CloseButton(parent, onClose, size)
 	return b
 end
 
+-- 화면 크기(모바일 포함)에 맞춰 창 전체를 줄임: 화면보다 크면 들어갈 만큼만 축소
+function UI.FitToScreen(frame, w, h, margin)
+	margin = margin or 16
+	local sc = frame:FindFirstChild("SF_Fit") or make("UIScale", { Name = "SF_Fit", Scale = 1 }, frame)
+	local function fit()
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local v = cam.ViewportSize
+		local inset = game:GetService("GuiService"):GetGuiInset().Y
+		sc.Scale = math.min(1, (v.X - margin * 2) / w, (v.Y - inset - margin * 2) / h)
+	end
+	fit()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	end
+	return sc
+end
+
+-- 터치 화면 또는 작은 화면(휴대폰)
+function UI.IsCompact()
+	local cam = workspace.CurrentCamera
+	local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+	return v.Y < 620 or v.X < 1000
+end
+
 -- 제목 띠가 있는 패널 (SF: 남색 강철 판 + 네온 테두리 + 사선 줄무늬 제목 띠)
 function UI.Panel(parent, title, size, accent)
 	accent = accent or C.Pink
@@ -15436,6 +15598,9 @@ function UI.Panel(parent, title, size, accent)
 		BorderSizePixel = 0 }, f)
 	UI.label(head, { Text = title, FontFace = UI.Fonts.Black, TextSize = 32, Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -90, 1, 0),
 		TextStrokeTransparency = 0.5 })
+	if size.X.Scale == 0 and size.Y.Scale == 0 then
+		UI.FitToScreen(f, size.X.Offset, size.Y.Offset, 10) -- 휴대폰에서도 닫기 버튼까지 화면 안에
+	end
 	return f, head
 end
 

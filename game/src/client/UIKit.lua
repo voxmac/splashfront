@@ -111,6 +111,33 @@ function UI.CloseButton(parent, onClose, size)
 	return b
 end
 
+-- 화면 크기(모바일 포함)에 맞춰 창 전체를 줄임: 화면보다 크면 들어갈 만큼만 축소
+function UI.FitToScreen(frame, w, h, margin)
+	margin = margin or 16
+	local sc = frame:FindFirstChild("SF_Fit") or make("UIScale", { Name = "SF_Fit", Scale = 1 }, frame)
+	local function fit()
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local v = cam.ViewportSize
+		local inset = game:GetService("GuiService"):GetGuiInset().Y
+		sc.Scale = math.min(1, (v.X - margin * 2) / w, (v.Y - inset - margin * 2) / h)
+	end
+	fit()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	end
+	return sc
+end
+
+-- 터치 화면 또는 작은 화면(휴대폰)
+function UI.IsCompact()
+	local cam = workspace.CurrentCamera
+	local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+	return v.Y < 620 or v.X < 1000
+end
+
 -- 제목 띠가 있는 패널 (SF: 남색 강철 판 + 네온 테두리 + 사선 줄무늬 제목 띠)
 function UI.Panel(parent, title, size, accent)
 	accent = accent or C.Pink
@@ -132,6 +159,9 @@ function UI.Panel(parent, title, size, accent)
 		BorderSizePixel = 0 }, f)
 	UI.label(head, { Text = title, FontFace = UI.Fonts.Black, TextSize = 32, Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -90, 1, 0),
 		TextStrokeTransparency = 0.5 })
+	if size.X.Scale == 0 and size.Y.Scale == 0 then
+		UI.FitToScreen(f, size.X.Offset, size.Y.Offset, 10) -- 휴대폰에서도 닫기 버튼까지 화면 안에
+	end
 	return f, head
 end
 

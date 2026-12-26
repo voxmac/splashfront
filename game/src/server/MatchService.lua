@@ -1692,12 +1692,21 @@ end
 -- 이번 경기에 쓸 맵으로 모든 서비스를 전환
 function MatchService.ApplyMap(info)
 	arena = info
+	-- 보관해 둔 맵이면 꺼내고, 다른 맵은 다시 보관 (로비 서버에서 경기를 직접 열 때)
+	if Router.Enabled and not Router.IsMatchServer then
+		for _, m in ipairs(maps) do
+			if m.Folder then
+				m.Folder.Parent = (m == info) and workspace or game:GetService("ServerStorage")
+			end
+		end
+	end
 	MapBuilder.ApplyLighting(info.Lighting or "Day")
 	PaintService.Init(info.Cells)
 	BotService.SetCells(info.Cells)
 	MissionService.SetMap(info)
 	local v = ReplicatedStorage:FindFirstChild("ActiveCells")
 	if v then
+		v.Value = nil -- 같은 맵이어도 클라이언트가 다시 연결하도록
 		v.Value = info.Cells
 	end
 end
@@ -1994,13 +2003,13 @@ function MatchService.Run()
 			end
 			if qid then
 				S.QueueId = qid
-				S.EndsAt = now() + math.max(1, 20 - (os.clock() - (firstT or os.clock())))
-				if (queueCounts()[qid] or 0) >= expected or os.clock() - (firstT or os.clock()) > 20 then
+				S.EndsAt = now() + math.max(1, 12 - (os.clock() - (firstT or os.clock())))
+				if (queueCounts()[qid] or 0) >= expected or os.clock() - (firstT or os.clock()) > 12 then
 					break
 				end
 			end
 		end
-		for sec = 3, 1, -1 do
+		for sec = 2, 1, -1 do
 			S.EndsAt = now() + sec
 			for _, pl in ipairs(Players:GetPlayers()) do
 				remotes.FX:FireClient(pl, "Cue", { Name = "countdown_tick" })

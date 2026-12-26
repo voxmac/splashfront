@@ -65,12 +65,28 @@ ModelService.Load()
 require(script.Parent.SettingsService).Init()
 
 -- 맵
+-- 빠른 입장: 경기 서버는 그 판에 쓸 맵 하나만 만들고, 로비 서버는 맵을 ServerStorage에 넣어 두어
+-- 접속하는 사람에게 보낼 부품 수를 크게 줄임 (Studio는 지금처럼 전부 workspace)
+local Router = require(Services.MatchRouter)
+local ServerStorage = game:GetService("ServerStorage")
+local wantMap = nil
+if Router.IsMatchServer then
+	local first = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+	local sf = Router.JoinData(first)
+	wantMap = sf and sf.Map
+end
+local parkMaps = Router.Enabled and not Router.IsMatchServer
 MapBuilder.SetupLighting()
 local lobby = MapBuilder.BuildLobby()
-local maps = {
-	MapBuilder.BuildArena(),      -- 크로마 스퀘어
-	MapBuilder.BuildSkyRooftop(), -- 스카이 루프탑
-}
+local maps = {}
+if wantMap == "SkyRooftop" then
+	table.insert(maps, MapBuilder.BuildSkyRooftop())
+elseif wantMap == "ChromaSquare" or (wantMap ~= nil and wantMap ~= "BigCity") then
+	table.insert(maps, MapBuilder.BuildArena())
+elseif wantMap == nil then
+	table.insert(maps, MapBuilder.BuildArena()) -- 크로마 스퀘어
+	table.insert(maps, MapBuilder.BuildSkyRooftop()) -- 스카이 루프탑
+end
 -- 시가전: ServerStorage에 BigCity 모델이 있으면 추가. 공동 작업 테스트에서는 모델이 늦게 들어오므로 들어오는 즉시 추가
 do
 	local CityMap = require(script.Parent.CityMap)
@@ -82,6 +98,9 @@ do
 		end
 		local ok, city = pcall(CityMap.Build)
 		if ok and city then
+			if parkMaps and city.Folder then
+				city.Folder.Parent = ServerStorage -- 로비 서버: 경기 시작 전까지 보관
+			end
 			table.insert(maps, city) -- MatchService가 같은 표를 쓰므로 바로 맵 목록에 나타남
 			return true
 		elseif not ok then
@@ -89,7 +108,12 @@ do
 		end
 		return false
 	end
-	if not tryCity() then
+	if wantMap ~= nil and wantMap ~= "BigCity" then
+		-- 경기 서버: 다른 맵은 만들지 않음
+	elseif not tryCity() then
+		if wantMap == "BigCity" and #maps == 0 then
+			table.insert(maps, MapBuilder.BuildArena()) -- 시티를 못 만들면 대체 맵
+		end
 		task.spawn(function()
 			local src = game:GetService("ServerStorage"):WaitForChild("BigCity", 300)
 			if src then
@@ -131,6 +155,14 @@ end
 for _, m in ipairs(maps) do
 	if not m.NoTextures then
 		ImageService.ApplyTextures(m.Folder)
+	end
+end
+if #maps == 0 then
+	table.insert(maps, MapBuilder.BuildArena())
+end
+if parkMaps then
+	for _, m in ipairs(maps) do
+		m.Folder.Parent = ServerStorage
 	end
 end
 local activeCells = Instance.new("ObjectValue")

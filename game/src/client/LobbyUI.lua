@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local ModelKit = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("ModelKit"))
 local PolicyService = game:GetService("PolicyService")
+local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -62,8 +63,13 @@ local function clear(page)
 	end
 end
 
+local backBtn = nil
 local function updateModal()
-	modalHandler((shop and shop.Visible) or (board and board.Visible) or (reveal and reveal.Visible) or (questPanel and questPanel.Visible) or false)
+	local panelOpen = (shop and shop.Visible) or (board and board.Visible) or (questPanel and questPanel.Visible) or false
+	if backBtn then
+		backBtn.Visible = panelOpen or (UI.IsCompact() and matchFrame ~= nil and matchFrame.Visible) or false
+	end
+	modalHandler(panelOpen or (reveal and reveal.Visible) or false)
 end
 
 ------------------------------------------------------------------------
@@ -1179,6 +1185,9 @@ function Lobby.Init(remoteFolder, hud)
 	-- 좁은 화면: 독을 매치 패널 왼쪽 남은 공간의 가운데로, 그래도 좁으면 작게
 	local dockScale = make("UIScale", { Scale = 1 }, dock)
 	local function placeDock()
+		if UI.IsCompact() then
+			return -- 휴대폰 배치는 아래 layout()이 맡음
+		end
 		local cam = workspace.CurrentCamera
 		local w = cam and cam.ViewportSize.X or 1920
 		local free = w - 420 - 48 -- 매치 패널 폭 + 여백
@@ -1219,6 +1228,7 @@ function Lobby.Init(remoteFolder, hud)
 	playBtn.MouseButton1Click:Connect(function()
 		if matchFrame then
 			matchFrame.Visible = not matchFrame.Visible
+			updateModal()
 		end
 	end)
 	local tiles = {
@@ -1334,6 +1344,90 @@ function Lobby.Init(remoteFolder, hud)
 	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, questList)
 
 	reveal = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(6, 4, 14), BackgroundTransparency = 0.25, Visible = false, ZIndex = 20 }, gui)
+
+	-- [뒤로] 버튼: 상점·랭킹·미션 창이 열려 있으면 왼쪽 위에 항상 보임 (휴대폰에서 창이 작아져도 누르기 쉽게)
+	backBtn = button(gui, "◀ 뒤로", Color3.fromRGB(255, 70, 130), { Size = UDim2.fromOffset(120, 46), Position = UDim2.fromOffset(12, 12), TextSize = 22,
+		Visible = false, ZIndex = 60 })
+	UI.stroke(backBtn, Color3.new(1, 1, 1), 2, 0.2)
+	backBtn.MouseButton1Click:Connect(function()
+		SoundBank.Play("ui_click", nil, 0.4)
+		shop.Visible = false
+		board.Visible = false
+		questPanel.Visible = false
+		if UI.IsCompact() and matchFrame then
+			matchFrame.Visible = false
+		end
+		updateModal()
+	end)
+
+	-- 휴대폰·작은 화면 배치: 프로필 작게, 접속자 목록 숨김, 매치 패널은 [매치 선택]으로 여는 가운데 창
+	local cardScale = make("UIScale", { Scale = 1 }, card)
+	local matchFit = make("UIScale", { Scale = 1 }, matchFrame)
+	local matchClose = UI.CloseButton(matchFrame, function()
+		matchFrame.Visible = false
+		updateModal()
+	end, 40)
+	matchClose.Visible = false
+	local wasCompact = nil
+	local function layout()
+		local compact = UI.IsCompact()
+		local cam = workspace.CurrentCamera
+		local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+		local inset = GuiService:GetGuiInset().Y
+		if compact then
+			cardScale.Scale = math.clamp(v.Y / 560, 0.6, 0.8)
+			people.Visible = false
+			dock.AnchorPoint = Vector2.new(0.5, 1)
+			dock.Position = UDim2.new(0.5, 0, 1, -6)
+			dockScale.Scale = math.clamp(math.min(v.X / 1150, (v.Y - inset) / 520), 0.5, 0.85)
+			matchFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+			matchFrame.Position = UDim2.fromScale(0.5, 0.5)
+			matchFrame.ZIndex = 40
+			matchClose.Visible = true
+			local h = matchFrame.AbsoluteSize.Y / math.max(0.01, matchFit.Scale)
+			matchFit.Scale = math.min(1, (v.Y - inset - 16) / math.max(1, h), (v.X - 24) / 420)
+			if wasCompact ~= true then
+				matchFrame.Visible = false -- 휴대폰에서는 처음엔 닫아 둠
+			end
+		else
+			cardScale.Scale = 1
+			people.Visible = true
+			dock.AnchorPoint = Vector2.new(0.5, 1)
+			placeDock()
+			matchFrame.AnchorPoint = Vector2.new(1, 0.5)
+			matchFrame.Position = UDim2.new(1, -16, 0.5, 20)
+			matchFrame.ZIndex = 1
+			matchClose.Visible = false
+			matchFit.Scale = 1
+			if wasCompact == true then
+				matchFrame.Visible = true
+			end
+		end
+		wasCompact = compact
+		updateModal()
+	end
+	layout()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+	end
+	matchFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if UI.IsCompact() then
+			local cam = workspace.CurrentCamera
+			local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+			local h = matchFrame.AbsoluteSize.Y / math.max(0.01, matchFit.Scale)
+			local want = math.min(1, (v.Y - GuiService:GetGuiInset().Y - 16) / math.max(1, h), (v.X - 24) / 420)
+			if math.abs(want - matchFit.Scale) > 0.02 then
+				matchFit.Scale = want
+			end
+		end
+	end)
+	-- 휴대폰: 배틀을 고르면 매치 창을 닫아 화면을 비움
+	player:GetAttributeChangedSignal("Queue"):Connect(function()
+		if UI.IsCompact() and player:GetAttribute("Queue") then
+			matchFrame.Visible = false
+			updateModal()
+		end
+	end)
 
 	-- 로비 상점 부스(E) · 랭킹 보드 클릭
 	ProximityPromptService.PromptTriggered:Connect(function(prompt)

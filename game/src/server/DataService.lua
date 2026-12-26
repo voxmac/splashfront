@@ -110,9 +110,9 @@ function DataService.Load(player)
 		for attempt = 1, 4 do
 			local ok, result = fetch()
 			local waited = 0
-			while ok and minSaved and waited < 6 and type(result) == "table" and (result.SavedAt or 0) < minSaved do
+			while ok and minSaved and waited < 12 and type(result) == "table" and (result.SavedAt or 0) < minSaved do
 				waited = waited + 1
-				task.wait(1.5)
+				task.wait(0.5)
 				ok, result = fetch()
 			end
 			if ok then
