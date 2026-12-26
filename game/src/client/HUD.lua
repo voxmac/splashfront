@@ -393,6 +393,12 @@ function HUD.Build()
 			for _, o in ipairs(movable) do
 				restore(o)
 			end
+			local sl = switchBar:FindFirstChildOfClass("UIListLayout")
+			if sl then
+				sl.Wraps = false
+			end
+			switchBar.AutomaticSize = Enum.AutomaticSize.X
+			switchBar.Size = UDim2.new(0, 0, 0, 54)
 			return
 		end
 		local k = math.clamp(v.Y / 720, 0.45, 0.75) -- 기본 배율
@@ -414,11 +420,18 @@ function HUD.Build()
 		place(buffLbl, k, Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -14 - 166 * k))
 		place(streakFrame, k, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
 		-- 무기 교체 바: 화면 너비에 들어가게
+		-- 무기 교체 바: 왼쪽에 여러 줄로 두어 오른쪽 터치 버튼을 가리지 않고 누르기 쉽게
+		local sl = switchBar:FindFirstChildOfClass("UIListLayout")
+		if sl then
+			sl.Wraps = true
+		end
+		switchBar.AutomaticSize = Enum.AutomaticSize.Y
+		switchBar.Size = UDim2.fromOffset(392, 0)
 		keep(switchBar)
-		switchBar.AnchorPoint = Vector2.new(0.5, 0.5)
-		switchBar.Position = UDim2.fromScale(0.5, 0.56)
+		switchBar.AnchorPoint = Vector2.new(0, 0.5)
+		switchBar.Position = UDim2.new(0, 8, 0.5, 0)
 		local w = switchBar.AbsoluteSize.X / math.max(0.01, scaleOf(switchBar).Scale)
-		scaleOf(switchBar).Scale = math.min(k + 0.1, (v.X - 24) / math.max(1, w))
+		scaleOf(switchBar).Scale = math.min(k + 0.2, (v.X - 290) / math.max(1, w))
 	end
 	layout()
 	if workspace.CurrentCamera then
@@ -430,7 +443,7 @@ function HUD.Build()
 			local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
 			local k = math.clamp(v.Y / 720, 0.45, 0.75)
 			local w = switchBar.AbsoluteSize.X / math.max(0.01, scaleOf(switchBar).Scale)
-			local want = math.min(k + 0.1, (v.X - 24) / math.max(1, w))
+			local want = math.min(k + 0.2, (v.X - 290) / math.max(1, w))
 			if math.abs(want - scaleOf(switchBar).Scale) > 0.02 then
 				scaleOf(switchBar).Scale = want
 			end
@@ -1249,15 +1262,24 @@ function HUD.UpdateSwitch()
 		if string.find(ownedStr, "," .. w.Id .. ",", 1, true) and ModelKit.HasStoreModel(w.Id) and k < 9 then
 			k = k + 1
 			local on = (w.Id == cur)
-			local chip = make("Frame", { Size = UDim2.fromOffset(112, 40), BackgroundColor3 = on and (player:GetAttribute("TeamColor") or Color3.new(1, 1, 1))
-				or Color3.fromRGB(44, 42, 62), LayoutOrder = i }, switchBar)
+			-- 버튼: 휴대폰에서는 눌러서 바로 교체 (PC는 숫자키)
+			local chip = make("TextButton", { Size = UDim2.fromOffset(112, 40), BackgroundColor3 = on and (player:GetAttribute("TeamColor") or Color3.new(1, 1, 1))
+				or Color3.fromRGB(44, 42, 62), LayoutOrder = i, Text = "", AutoButtonColor = true }, switchBar)
 			corner(chip, 8)
+			local wid = w.Id
+			chip.Activated:Connect(function()
+				if HUD.SwitchHandler then
+					HUD.SwitchHandler(wid)
+				end
+			end)
 			text(chip, { Size = UDim2.new(1, -8, 1, -6), Position = UDim2.fromOffset(4, 3), Text = string.format("[%d] %s", k, w.StoreModel and w.Name or w.Class), TextScaled = false,
 				TextSize = 16, Font = Enum.Font.GothamBold, TextColor3 = on and Color3.fromRGB(16, 14, 24) or Color3.new(1, 1, 1), TextStrokeTransparency = 1 })
 		end
 	end
-	text(switchBar, { Size = UDim2.fromOffset(70, 40), Text = "T 다음", Font = Enum.Font.GothamBold, LayoutOrder = 99, TextScaled = false, TextSize = 15,
-		TextColor3 = Color3.fromRGB(200, 200, 220) })
+	if not game:GetService("UserInputService").TouchEnabled then
+		text(switchBar, { Size = UDim2.fromOffset(70, 40), Text = "T 다음", Font = Enum.Font.GothamBold, LayoutOrder = 99, TextScaled = false, TextSize = 15,
+			TextColor3 = Color3.fromRGB(200, 200, 220) })
+	end
 end
 
 -- 아이템 카드 [F]: 맨 앞 아이템 그림 + 이름 + 남은 개수 (G로 순서 바꾸기)

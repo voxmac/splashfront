@@ -945,6 +945,10 @@ local function onAction(name, inputState)
 			if began then
 				slash(true) -- 칼: 우클릭 = 강하게 찌르기
 			end
+		elseif UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+			if began then
+				setAim(not aiming) -- 휴대폰: 한 번 누르면 조준, 다시 누르면 해제 (계속 누르고 있지 않아도 됨)
+			end
 		else
 			setAim(began)
 		end
@@ -981,15 +985,115 @@ local function onAction(name, inputState)
 	return Enum.ContextActionResult.Sink
 end
 
+-- 휴대폰 발사 버튼: 누르고 있으면 계속 쏘고, 누른 채 손가락을 끌면 그대로 시점이 돌아감 (엄지 하나로 쏘면서 조준)
+local touchGui = nil
+local lookDX, lookDY = 0, 0
+local function buildTouchFire()
+	if touchGui or not UserInputService.TouchEnabled then
+		return
+	end
+	touchGui = Instance.new("ScreenGui")
+	touchGui.Name = "SF_TouchFire"
+	touchGui.ResetOnSpawn = false
+	touchGui.DisplayOrder = 5
+	touchGui.Parent = player:WaitForChild("PlayerGui")
+	local function fireButton(pos, size)
+		local b = Instance.new("ImageButton")
+		b.Size = UDim2.fromOffset(size, size)
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Position = pos
+		b.BackgroundColor3 = Color3.fromRGB(255, 60, 140)
+		b.BackgroundTransparency = 0.25
+		b.AutoButtonColor = false
+		b.Image = ""
+		b.Parent = touchGui
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(1, 0)
+		c.Parent = b
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.new(1, 1, 1)
+		st.Thickness = 3
+		st.Transparency = 0.2
+		st.Parent = b
+		local t = Instance.new("TextLabel")
+		t.Size = UDim2.fromScale(1, 1)
+		t.BackgroundTransparency = 1
+		t.Text = "발사"
+		t.TextColor3 = Color3.new(1, 1, 1)
+		t.Font = Enum.Font.GothamBlack
+		t.TextScaled = true
+		t.Parent = b
+		local pad = Instance.new("UIPadding")
+		pad.PaddingTop = UDim.new(0.3, 0)
+		pad.PaddingBottom = UDim.new(0.3, 0)
+		pad.PaddingLeft = UDim.new(0.2, 0)
+		pad.PaddingRight = UDim.new(0.2, 0)
+		pad.Parent = t
+		local held, lastPos = nil, nil
+		b.InputBegan:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.Touch or held then
+				return
+			end
+			held = input
+			lastPos = input.Position
+			b.BackgroundTransparency = 0.05
+			onAction("SF_Fire", Enum.UserInputState.Begin)
+		end)
+		UserInputService.TouchMoved:Connect(function(input)
+			if input == held and lastPos then
+				local d = input.Position - lastPos
+				lastPos = input.Position
+				local cam = workspace.CurrentCamera
+				local sens = 0.0055 * ((cam and cam.FieldOfView or 70) / 70)
+				lookDX = lookDX + d.X * sens
+				lookDY = lookDY + d.Y * sens
+			end
+		end)
+		UserInputService.TouchEnded:Connect(function(input)
+			if input == held then
+				held = nil
+				lastPos = nil
+				b.BackgroundTransparency = 0.25
+				onAction("SF_Fire", Enum.UserInputState.End)
+			end
+		end)
+		return b
+	end
+	-- 오른쪽 엄지 자리(점프 버튼 왼쪽 위)에 큰 버튼
+	fireButton(UDim2.new(1, -186, 1, -113), 90)
+	-- 끌어서 돌린 만큼 카메라 방향에 더함 (기본 카메라는 다음 프레임에 이 방향에서 이어감)
+	RunService:BindToRenderStep("SF_TouchLook", Enum.RenderPriority.Camera.Value + 3, function()
+		if lookDX == 0 and lookDY == 0 then
+			return
+		end
+		local cam = workspace.CurrentCamera
+		local cf = cam.CFrame
+		local look = cf.LookVector
+		local yaw = math.atan2(-look.X, -look.Z) - lookDX
+		local pitch = math.clamp(math.asin(math.clamp(look.Y, -1, 1)) - lookDY, -1.35, 1.35)
+		cam.CFrame = CFrame.new(cf.Position) * CFrame.fromOrientation(pitch, yaw, 0)
+		lookDX, lookDY = 0, 0
+	end)
+	touchGui.Enabled = enabled
+end
+WC.HasTouchFire = function()
+	return touchGui ~= nil
+end
+
 bindAll = function()
-	ContextActionService:BindAction("SF_Fire", onAction, true, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
+	buildTouchFire()
+	if touchGui then
+		touchGui.Enabled = true
+	end
+	-- 휴대폰은 위의 큰 발사 버튼을 쓰므로 기본 터치 버튼은 만들지 않음
+	ContextActionService:BindAction("SF_Fire", onAction, not UserInputService.TouchEnabled, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
 	ContextActionService:BindAction("SF_Aim", onAction, true, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
 	ContextActionService:BindAction("SF_Special", onAction, true, Enum.KeyCode.Q, Enum.KeyCode.ButtonY)
 	ContextActionService:BindAction("SF_Crouch", onAction, true, Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonB)
 	ContextActionService:BindAction("SF_Run", onAction, true, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
 	ContextActionService:BindAction("SF_Walk", onAction, false, Enum.KeyCode.Z)
 	ContextActionService:SetTitle("SF_Run", "달리기")
-	ContextActionService:SetPosition("SF_Run", UDim2.new(1, -165, 1, -215))
+	ContextActionService:SetPosition("SF_Run", UDim2.new(1, -165, 1, -235))
 	ContextActionService:BindAction("SF_View", onAction, true, Enum.KeyCode.V, Enum.KeyCode.DPadUp)
 	ContextActionService:BindAction("SF_Knife", onAction, true, Enum.KeyCode.X, Enum.KeyCode.DPadLeft)
 	ContextActionService:SetTitle("SF_Knife", "칼")
@@ -1008,21 +1112,25 @@ bindAll = function()
 		lastWheel = os.clock()
 		setMelee(not melee)
 	end)
-	ContextActionService:SetPosition("SF_Knife", UDim2.new(1, -165, 1, -285))
+	ContextActionService:SetPosition("SF_Knife", UDim2.new(1, -165, 1, -305))
 	ContextActionService:SetTitle("SF_Fire", "발사")
 	ContextActionService:SetTitle("SF_Aim", "조준")
 	ContextActionService:SetTitle("SF_Special", "스페셜")
 	ContextActionService:SetTitle("SF_Crouch", "앉기")
 	ContextActionService:SetPosition("SF_Fire", UDim2.new(1, -165, 1, -145))
-	ContextActionService:SetPosition("SF_Aim", UDim2.new(1, -235, 1, -95))
-	ContextActionService:SetPosition("SF_Special", UDim2.new(1, -235, 1, -165))
-	ContextActionService:SetPosition("SF_Crouch", UDim2.new(1, -95, 1, -215))
+	ContextActionService:SetPosition("SF_Aim", UDim2.new(1, -250, 1, -95))
+	ContextActionService:SetPosition("SF_Special", UDim2.new(1, -250, 1, -170))
+	ContextActionService:SetPosition("SF_Crouch", UDim2.new(1, -95, 1, -235))
 	ContextActionService:SetTitle("SF_View", "시점")
-	ContextActionService:SetPosition("SF_View", UDim2.new(1, -95, 1, -285))
+	ContextActionService:SetPosition("SF_View", UDim2.new(1, -95, 1, -305))
 end
 
 unbindAll = function()
 	running = false
+	if touchGui then
+		touchGui.Enabled = false
+	end
+	firing = false
 	for _, n in ipairs({ "SF_Fire", "SF_Aim", "SF_Special", "SF_Crouch", "SF_View", "SF_Run", "SF_Walk", "SF_Knife" }) do
 		ContextActionService:UnbindAction(n)
 	end
@@ -1161,6 +1269,17 @@ function WC.Init(remoteFolder, hud, effects)
 		end
 		remotes.SwitchWeapon:FireServer(target)
 	end)
+	-- 무기 교체 바를 눌러서 교체 (휴대폰)
+	HUD.SwitchHandler = function(target)
+		if not enabled or target == player:GetAttribute("Weapon") then
+			return
+		end
+		if not player:GetAttribute("SpawnZone") then
+			HUD.Banner("무기 교체는 스폰 지점에서만 가능해요", Color3.fromRGB(255, 200, 90))
+			return
+		end
+		remotes.SwitchWeapon:FireServer(target)
+	end
 	player.CharacterAdded:Connect(function(char)
 		baseHip = nil
 		crouched = false
